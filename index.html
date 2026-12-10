@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="汇率">
+<meta name="theme-color" content="#000000">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>汇率</title>
+<style>
+:root{--bg:#000;--key:#262626;--keyA:#3a3a3a;--fg:#f2f2f2;--dim:#8a8a8a;--acc:#f0883a;--accA:#c96d2a;--gap:clamp(10px,3.6vw,16px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",system-ui,sans-serif;overscroll-behavior:none;overflow:hidden}
+body{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#rows{flex:1;display:flex;flex-direction:column;justify-content:center;padding:6px 22px 0;min-height:0}
+.row{display:flex;align-items:center;justify-content:space-between;flex:0 1 92px;min-height:52px;gap:10px}
+.cur{display:flex;align-items:center;gap:8px;min-width:0;flex-shrink:1;padding:6px 0;cursor:pointer}
+.cur .nm{font-size:15px;color:var(--dim);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw}
+.cur .cd{font-size:24px;font-weight:500;line-height:1.15}
+.cur svg{flex:none;opacity:.55}
+.val{flex:1;text-align:right;font-size:34px;font-weight:300;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;cursor:pointer;padding:8px 0;letter-spacing:-.5px}
+.row.on .val{color:var(--acc);font-weight:400}
+.val .ph{opacity:.55}
+.val .ex{display:block;font-size:14px;color:var(--dim);letter-spacing:0;font-weight:400;margin-bottom:-2px}
+#add{align-self:flex-start;margin-top:4px;background:none;border:1px dashed #444;color:var(--dim);border-radius:20px;font-size:14px;padding:6px 14px}
+#meta{text-align:center;font-size:12px;color:#666;padding:10px 0 12px;cursor:pointer}
+#meta.load{color:var(--acc)}#meta.err{color:#d55}
+#pad{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--gap);padding:0 var(--gap) 12px;--k:min(calc((100vw - 5*var(--gap))/4),calc((46dvh - 4*var(--gap))/5))}
+.k{height:var(--k);border-radius:calc(var(--k)/2);border:0;background:var(--key);color:var(--fg);font-size:calc(var(--k)*.4);font-weight:300;font-family:inherit;display:flex;align-items:center;justify-content:center;touch-action:manipulation;transition:background .08s;padding:0}
+.k:active,.k.p{background:var(--keyA)}
+.k.o{color:var(--acc)}
+.k.eq{background:var(--acc);color:#fff}.k.eq:active,.k.eq.p{background:var(--accA)}
+.k svg{width:36%;height:36%}
+/* picker */
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;z-index:9}
+#sheet.show{display:block}
+#panel{position:absolute;left:0;right:0;bottom:0;top:12vh;background:#161616;border-radius:16px 16px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+#panel header{display:flex;gap:10px;padding:14px 16px 8px;align-items:center}
+#q{flex:1;background:#262626;border:0;border-radius:10px;color:var(--fg);font-size:17px;padding:10px 12px;outline:none;-webkit-user-select:text;user-select:text}
+#panel header button,#del{background:none;border:0;color:var(--acc);font-size:16px;padding:6px}
+#del{color:#e55;padding:10px 16px 4px;text-align:left}
+#list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 0 20px}
+#list div{display:flex;justify-content:space-between;padding:13px 18px;border-bottom:1px solid #222;font-size:16px}
+#list div b{font-weight:500;width:56px}
+#list div span{flex:1;color:var(--dim)}
+#list div.cur1{color:var(--acc)}
+#list h6{margin:0;padding:12px 18px 4px;color:#666;font-size:12px;font-weight:400}
+</style>
+</head>
+<body>
+<div id="rows"></div>
+<div id="meta">正在获取汇率…</div>
+<div id="pad"></div>
+
+<div id="sheet"><div id="panel">
+  <header><input id="q" placeholder="搜索货币 / 代码" autocomplete="off" autocorrect="off" spellcheck="false"><button id="cancel">取消</button></header>
+  <button id="del">移除这一行</button>
+  <div id="list"></div>
+</div></div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const LS=localStorage, MAX=5;
+const COMMON=['CNY','USD','AUD','JPY','EUR','GBP','HKD','TWD','KRW','SGD','NZD','CAD','CHF','THB','MYR','MOP','VND','PHP','IDR','INR'];
+let names; try{names=new Intl.DisplayNames(['zh-CN'],{type:'currency'})}catch(e){names=null}
+const nm=c=>{try{const n=names&&names.of(c);return n&&n!==c?n:c}catch(e){return c}};
+
+let rows=JSON.parse(LS.getItem('fx_rows')||'null')||['AUD','CNY','JPY'];
+let act=+(LS.getItem('fx_act')||0); if(act>=rows.length)act=0;
+let expr='';                 // 正在输入的表达式（活动行）
+let ph='1';                  // 空表达式时的占位值
+let rates=null, rTime=0, fetchedAt=0, loading=false;
+try{const c=JSON.parse(LS.getItem('fx_rates'));if(c){rates=c.r;rTime=c.t;fetchedAt=c.f||0}}catch(e){}
+
+/* ---------- 震动反馈 ---------- */
+// iOS 18+ Safari：点击 switch 开关会触发系统触感；安卓用 vibrate
+function buzz(){
+  if(navigator.vibrate){navigator.vibrate(8);return}
+  try{const l=document.createElement('label');l.ariaHidden='true';l.style.display='none';
+    const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');
+    l.appendChild(i);document.head.appendChild(l);l.click();l.remove()}catch(e){}
+}
+
+/* ---------- 汇率获取 ---------- */
+async function getJSON(u){const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;return r.json()}
+const SRC=[
+  async()=>{const j=await getJSON('https://open.er-api.com/v6/latest/USD');if(j.result!=='success')throw 0;return{r:j.rates,t:j.time_last_update_unix*1000}},
+  async()=>{const j=await getJSON('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json');const r={};for(const k in j.usd)if(/^[a-z]{3}$/.test(k))r[k.toUpperCase()]=j.usd[k];return{r,t:Date.parse(j.date)}},
+  async()=>{const j=await getJSON('https://latest.currency-api.pages.dev/v1/currencies/usd.json');const r={};for(const k in j.usd)if(/^[a-z]{3}$/.test(k))r[k.toUpperCase()]=j.usd[k];return{r,t:Date.parse(j.date)}},
+];
+async function refresh(force){
+  if(loading)return; if(!force&&rates&&Date.now()-fetchedAt<5*60e3)return;
+  loading=true;meta();
+  // 同时请求，取最快且最新的一份
+  const res=await Promise.allSettled(SRC.map(f=>Promise.race([f(),new Promise((_,j)=>setTimeout(j,6000))])));
+  const ok=res.filter(x=>x.status==='fulfilled'&&x.value.r&&x.value.r.CNY).map(x=>x.value).sort((a,b)=>b.t-a.t);
+  loading=false;
+  if(ok.length){
+    // 以最新源为主，缺的币种用其它源补
+    const r=Object.assign({},...ok.slice().reverse().map(o=>o.r));
+    rates=r;rTime=ok[0].t;fetchedAt=Date.now();
+    LS.setItem('fx_rates',JSON.stringify({r:rates,t:rTime,f:fetchedAt}));meta();render();
+  }else meta(true);
+}
+function meta(err){
+  const m=$('#meta');m.className=loading?'load':err?'err':'';
+  if(loading){m.textContent='正在获取最新汇率…';return}
+  if(!rates){m.textContent='获取失败，点这里重试';return}
+  const d=new Date(rTime),p=n=>String(n).padStart(2,'0');
+  m.textContent=(err?'离线 · ':'')+'汇率更新于 '+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+(err?' · 点此重试':'');
+}
+
+/* ---------- 计算 ---------- */
+function evalExpr(s){
+  if(!s)return NaN;
+  s=s.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/%/g,'/100');
+  s=s.replace(/[+\-*/.]+$/,'');
+  if(!s||!/^[\d+\-*/.]+$/.test(s))return NaN;
+  try{const v=Function('return('+s+')')();return isFinite(v)?v:NaN}catch(e){return NaN}
+}
+function fmt(v){
+  if(!isFinite(v))return '—';
+  const a=Math.abs(v);
+  let o=a===0?{maximumFractionDigits:0}:a>=100?{maximumFractionDigits:2}:a>=1?{maximumFractionDigits:4}:{maximumSignificantDigits:4};
+  if(a>=1e12)return v.toExponential(3);
+  return v.toLocaleString('en-US',o);
+}
+const pretty=s=>s.replace(/(\d+)(\.\d*)?/g,(m,i,f)=>(+i).toLocaleString('en-US')+(f||''));
+function baseVal(){return expr?evalExpr(expr):evalExpr(ph)}
+function conv(v,from,to){if(!rates||!rates[from]||!rates[to])return NaN;return v*rates[to]/rates[from]}
+
+/* ---------- 界面 ---------- */
+const arrow='<svg width="12" height="18" viewBox="0 0 12 18"><path d="M2 7l4-4 4 4M2 11l4 4 4-4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function render(){
+  const box=$('#rows');box.innerHTML='';
+  const v=baseVal();
+  rows.forEach((c,i)=>{
+    const r=document.createElement('div');r.className='row'+(i===act?' on':'');
+    let txt;
+    if(i===act){
+      if(!expr)txt='<span class="ph">'+pretty(ph)+'</span>';
+      else if(/[+\-−×÷%]/.test(expr.slice(1))){txt='<span class="ex">'+pretty(expr)+'</span>'+fmt(v)}
+      else txt=pretty(expr);
+    }else txt=fmt(conv(v,rows[act],c));
+    r.innerHTML='<div class="cur" data-i="'+i+'"><div><div class="nm">'+nm(c)+'</div><div class="cd">'+c+'</div></div>'+arrow+'</div><div class="val" data-v="'+i+'">'+txt+'</div>';
+    box.appendChild(r);
+  });
+  if(rows.length<MAX){const b=document.createElement('button');b.id='add';b.textContent='＋ 添加货币';box.appendChild(b)}
+  fit();
+}
+function fit(){ // 数字太长时缩小字号
+  document.querySelectorAll('.val').forEach(el=>{el.style.fontSize='';let s=34;while(el.scrollWidth>el.clientWidth&&s>16){s-=2;el.style.fontSize=s+'px'}});
+}
+function save(){LS.setItem('fx_rows',JSON.stringify(rows));LS.setItem('fx_act',act)}
+
+$('#rows').addEventListener('click',e=>{
+  const val=e.target.closest('[data-v]'),cur=e.target.closest('[data-i]');
+  if(e.target.id==='add'){buzz();openPicker(-1);return}
+  if(val){
+    const i=+val.dataset.v;buzz();
+    if(i!==act){const v=conv(baseVal(),rows[act],rows[i]);ph=isFinite(v)?String(+v.toFixed(v>=100?2:v>=1?4:6)):'1';act=i;expr='';save()}
+    render();
+  }else if(cur){buzz();openPicker(+cur.dataset.i)}
+});
+
+/* ---------- 键盘 ---------- */
+const BK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M8 5h12a1 1 0 011 1v12a1 1 0 01-1 1H8l-6-7z"/><path d="M11 9l6 6M17 9l-6 6" stroke-linecap="round"/></svg>';
+const KEYS=[['C','o'],['%','o'],['÷','o'],['bk','o'],'7','8','9',['×','o'],'4','5','6',['−','o'],'1','2','3',['+','o'],'00','0','.',['=','eq']];
+const pad=$('#pad');
+KEYS.forEach(k=>{const [t,c]=Array.isArray(k)?k:[k,''];const b=document.createElement('button');b.className='k '+c;b.dataset.k=t;b.innerHTML=t==='bk'?BK:t;pad.appendChild(b)});
+pad.addEventListener('touchstart',e=>{const b=e.target.closest('.k');if(b)b.classList.add('p')},{passive:true});
+pad.addEventListener('touchend',e=>{document.querySelectorAll('.k.p').forEach(b=>b.classList.remove('p'))},{passive:true});
+pad.addEventListener('click',e=>{const b=e.target.closest('.k');if(!b)return;buzz();press(b.dataset.k)});
+
+const OPS='+−×÷';
+function press(k){
+  const last=expr.slice(-1);
+  if(k==='C'){expr='';ph='1';refresh(Date.now()-fetchedAt>30e3)}
+  else if(k==='bk'){expr=expr.slice(0,-1)}
+  else if(k==='='){const v=evalExpr(expr);if(isFinite(v)){expr=String(+v.toFixed(8))}}
+  else if(OPS.includes(k)){
+    if(!expr){if(k==='−'){expr='−'}else expr=ph+k}
+    else if(OPS.includes(last))expr=expr.slice(0,-1)+k;
+    else if(last!=='.')expr+=k;
+  }
+  else if(k==='%'){if(expr&&/[\d]/.test(last))expr+='%';else if(!expr)expr=ph+'%'}
+  else if(k==='.'){
+    const seg=expr.split(/[+−×÷]/).pop();
+    if(seg.includes('.')||last==='%')return render();
+    expr+=(seg===''?'0.':'.');
+  }else{ // 数字 / 00
+    if(last==='%')return render();
+    const seg=expr.split(/[+−×÷]/).pop();
+    if(seg==='0'){expr=expr.slice(0,-1)+(k==='00'?'0':k)}
+    else if(seg===''&&k==='00')expr+='0';
+    else expr+=k;
+    if(expr.replace(/\D/g,'').length>15)expr=expr.slice(0,-k.length);
+  }
+  render();
+}
+// 实体键盘（电脑上用）
+addEventListener('keydown',e=>{if($('#sheet').classList.contains('show'))return;const m={'*':'×','/':'÷','-':'−','+':'+','Enter':'=','=':'=','Backspace':'bk','Escape':'C','Delete':'C','.':'.','%':'%'};const k=/^\d$/.test(e.key)?e.key:m[e.key];if(k){e.preventDefault();press(k)}});
+
+/* ---------- 货币选择 ---------- */
+let pick=-1;
+function openPicker(i){pick=i;$('#q').value='';$('#del').style.display=(i>=0&&rows.length>1)?'block':'none';list();$('#sheet').classList.add('show');$('#list').scrollTop=0}
+function closePicker(){$('#sheet').classList.remove('show');$('#q').blur()}
+function list(){
+  const q=$('#q').value.trim().toUpperCase();
+  const all=Object.keys(rates||{}).filter(c=>/^[A-Z]{3}$/.test(c));
+  COMMON.forEach(c=>{if(!all.includes(c))all.push(c)});
+  const match=c=>!q||c.includes(q)||nm(c).toUpperCase().includes(q);
+  const cur=pick>=0?rows[pick]:'';
+  const item=c=>'<div data-c="'+c+'" class="'+(c===cur?'cur1':'')+'"><b>'+c+'</b><span>'+nm(c)+'</span></div>';
+  const com=COMMON.filter(match),rest=all.filter(c=>!COMMON.includes(c)&&match(c)).sort();
+  $('#list').innerHTML=(com.length?(q?'':'<h6>常用</h6>')+com.map(item).join(''):'')+(rest.length?(q?'':'<h6>全部</h6>')+rest.map(item).join(''):'');
+}
+$('#q').addEventListener('input',list);
+$('#cancel').onclick=()=>{buzz();closePicker()};
+$('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closePicker()});
+$('#del').onclick=()=>{buzz();rows.splice(pick,1);if(act>=rows.length||act===pick){act=0;expr='';ph='1'}else if(act>pick)act--;save();closePicker();render()};
+$('#list').addEventListener('click',e=>{
+  const d=e.target.closest('[data-c]');if(!d)return;buzz();const c=d.dataset.c;
+  if(pick<0){rows.push(c)}
+  else{
+    const j=rows.indexOf(c);
+    if(j>=0&&j!==pick){rows[j]=rows[pick];if(act===j)act=pick;else if(act===pick)act=j} // 已存在则互换
+    rows[pick]=c;
+  }
+  save();closePicker();render();
+});
+
+$('#meta').onclick=()=>{buzz();refresh(true)};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(false)});
+addEventListener('resize',fit);
+document.addEventListener('gesturestart',e=>e.preventDefault());
+
+render();meta();refresh(false);
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
