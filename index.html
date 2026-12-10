@@ -145,7 +145,7 @@ function render(){
   rows.forEach((c,i)=>{
     const r=document.createElement('div');r.className='row'+(i===act?' on':'');
     let txt;
-    if(!expr&&ph===''){txt=i===act?'<span class="ph">0</span>':''}
+    if(!expr&&ph===''){txt='0.00'}
     else if(i===act){
       if(!expr)txt='<span class="ph">'+pretty(ph)+'</span>';
       else if(/[+\-−×÷%]/.test(expr.slice(1))){txt='<span class="ex">'+pretty(expr)+'</span>'+fmt(v)}
